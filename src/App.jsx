@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000'
 const TODOS_PATH = import.meta.env.VITE_TODOS_PATH ?? '/todos'
 const API_URL = `${API_BASE_URL}${TODOS_PATH}`
+const IP_POLL_INTERVAL = 30_000
 
 function App() {
   const [todos, setTodos] = useState([])
@@ -13,6 +14,13 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  const [ip, setIp] = useState(null)
+  const [ipLoading, setIpLoading] = useState(true)
+  const [ipError, setIpError] = useState(false)
+  const [ipChanged, setIpChanged] = useState(false)
+  const [prevIp, setPrevIp] = useState(null)
+  const knownIpRef = useRef(null)
 
   const todosUrl = useMemo(() => `${API_BASE_URL}${TODOS_PATH}`, [])
 
@@ -51,6 +59,49 @@ function App() {
 
   useEffect(() => {
     fetchTodos()
+  }, [])
+
+  const fetchIp = async () => {
+    try {
+      const res = await fetch('https://api64.ipify.org?format=json')
+      const data = await res.json()
+      return data.ip ?? null
+    } catch {
+      return null
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false
+
+    const check = async (isFirst) => {
+      if (isFirst) setIpLoading(true)
+      const current = await fetchIp()
+      if (cancelled) return
+
+      if (current === null) {
+        setIpError(true)
+        setIpLoading(false)
+        return
+      }
+
+      setIpError(false)
+      setIpLoading(false)
+      setIp(current)
+
+      if (knownIpRef.current !== null && knownIpRef.current !== current) {
+        setPrevIp(knownIpRef.current)
+        setIpChanged(true)
+      }
+      knownIpRef.current = current
+    }
+
+    check(true)
+    const timer = setInterval(() => check(false), IP_POLL_INTERVAL)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [])
 
   const handleAddTodo = async (event) => {
@@ -145,6 +196,29 @@ function App() {
     <main className="app">
       <section className="todo-card">
         <h1>Todo App</h1>
+
+        <div className={`ip-banner${ipChanged ? ' ip-banner--changed' : ''}`}>
+          <span className="ip-label">내 IP</span>
+          {ipLoading ? (
+            <span className="ip-value ip-value--loading">확인 중…</span>
+          ) : ipError ? (
+            <span className="ip-value ip-value--error">확인 실패</span>
+          ) : (
+            <span className="ip-value">{ip}</span>
+          )}
+          {ipChanged && (
+            <span className="ip-changed-badge">
+              IP 변경됨 ({prevIp} → {ip})
+              <button
+                type="button"
+                className="ip-dismiss"
+                onClick={() => setIpChanged(false)}
+              >
+                ✕
+              </button>
+            </span>
+          )}
+        </div>
 
         <form className="todo-form" onSubmit={handleAddTodo}>
           <input
